@@ -125,6 +125,7 @@ function ensureTokenClient() {
         client_id: CONFIG.CLIENT_ID,
         scope: SCOPES,
         callback: onToken,
+        error_callback: onTokenError,
     });
 }
 
@@ -139,7 +140,25 @@ function beginSignIn() {
     // all-or-nothing re-grant that fixes Google's granular-consent case.
     const prompt = forceConsent ? 'consent' : '';
     forceConsent = false;
-    tokenClient.requestAccessToken({ prompt });
+    // hint pre-selects the account on repeat sign-ins, skipping the chooser.
+    tokenClient.requestAccessToken({ prompt, hint: currentUser?.email });
+}
+
+// GIS calls this (instead of the normal callback) for non-OAuth failures such
+// as a blocked or closed popup. We keep the messages specific so the user knows
+// the one-time fix: allow popups for this site.
+function onTokenError(err) {
+    const after = pendingAfterToken;
+    pendingAfterToken = null;
+    const type = err && err.type;
+    if (type === 'popup_failed_to_open') {
+        if (after) { needDriveConsent(); return; }
+        showDenied('Your browser blocked the Google sign-in window. Please allow pop-ups for this site, then click “Sign in with Google” again. (You only need to allow it once.)');
+    } else if (type === 'popup_closed') {
+        if (!after) showDenied('The sign-in window was closed before finishing. Click “Sign in with Google” to try again.');
+    } else {
+        if (!after) showDenied('Sign-in could not be completed. Please try again.');
+    }
 }
 
 async function onToken(resp) {
@@ -303,7 +322,7 @@ function reacquireToken() {
     if (!tokenClient) { needDriveConsent(); return; }
     pendingAfterToken = () => loadQueue();
     try {
-        tokenClient.requestAccessToken({ prompt: '' });
+        tokenClient.requestAccessToken({ prompt: '', hint: currentUser?.email });
     } catch (_) {
         pendingAfterToken = null;
         needDriveConsent();
