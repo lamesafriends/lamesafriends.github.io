@@ -74,112 +74,12 @@ function formatExpirationDate(dateStr) {
     return isExpiringSoon ? `**${dateStr}` : dateStr;
 }
 
-// Transform the Join It "All Memberships Report" into the Square member import template
-function processSquareReport(lines) {
-    // Raw (lowercased) headers for reliable matching against the export's field names
-    const rawHeaders = parseCSVLine(lines[0]).map(h => h.toLowerCase());
-    const col = name => rawHeaders.indexOf(name);
-
-    const idx = {
-        firstName: col('first_name'),
-        lastName: col('last_name'),
-        company: col('company'),
-        email: col('email'),
-        phone: col('phone'),
-        street: col('street'),
-        city: col('city'),
-        region: col('region'),
-        zip: col('zip'),
-        birthday: col('birthday'),
-        status: col('status'),
-        expiration: col('expiration_date'),
-        rebilling: col('rebilling_date'),
-        membershipType: col('membership_type')
-    };
-
-    // Square import template column order
-    const templateColumns = [
-        'First Name',
-        'Last Name',
-        'Company Name',
-        'Email Address',
-        'Phone Number',
-        'Street Address 1',
-        'Street Address 2',
-        'City',
-        'State',
-        'Postal Code',
-        'Reference ID',
-        'Birthday',
-        'Email Subscription Status',
-        'Member Status',
-        'Membership Expiration',
-        'Membership Type'
-    ];
-
-    const get = (values, i) => (i >= 0 ? (values[i] || '') : '');
-
-    const processedLines = lines.slice(1)
-        .map(line => {
-            const values = parseCSVLine(line);
-            const expiration = get(values, idx.expiration) || get(values, idx.rebilling);
-            // Square only recognizes Active or Expired; anything else (e.g. Cancelled) -> Expired
-            const memberStatus =
-                get(values, idx.status).toLowerCase() === 'active' ? 'Active' : 'Expired';
-            const row = [
-                get(values, idx.firstName),      // First Name
-                get(values, idx.lastName),       // Last Name
-                get(values, idx.company),        // Company Name
-                get(values, idx.email),          // Email Address
-                get(values, idx.phone),          // Phone Number
-                get(values, idx.street),         // Street Address 1
-                '',                              // Street Address 2
-                get(values, idx.city),           // City
-                get(values, idx.region),         // State
-                get(values, idx.zip),            // Postal Code
-                '',                              // Reference ID
-                get(values, idx.birthday),       // Birthday
-                '',                              // Email Subscription Status
-                memberStatus,                    // Member Status
-                expiration,                      // Membership Expiration
-                get(values, idx.membershipType)  // Membership Type
-            ];
-            return {
-                lastName: get(values, idx.lastName),
-                data: row.map(escapeCSV).join(',')
-            };
-        })
-        .sort((a, b) => a.lastName.localeCompare(b.lastName))
-        .map(row => row.data);
-
-    const today = new Date();
-    const dateStr = today.toISOString().split('T')[0];
-    const reportType = 'Square Member Report';
-    const outputFileName = `${reportType} - ${dateStr}.csv`;
-
-    const outputContent = [templateColumns.join(','), ...processedLines].join('\n');
-
-    return {
-        content: outputContent,
-        fileName: outputFileName,
-        reportType: reportType
-    };
-}
-
 // Process CSV data
 function processCSV(data) {
     // Split into lines, filter out empty lines, and remove the description row
     let lines = data.split('\n')
         .filter(line => line.trim().length > 0);
     lines.splice(1, 1); // Remove description row
-
-    // The "All Memberships Report" export uniquely contains a membership_type_id
-    // column; when present, transform it into the Square member import template.
-    const rawHeaders = parseCSVLine(lines[0]).map(h => h.toLowerCase());
-    if (rawHeaders.includes('membership_type_id')) {
-        console.log('Generating Square Member Report...');
-        return processSquareReport(lines);
-    }
 
     // Process headers
     let headers = parseCSVLine(lines[0]);
