@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" type="image/png" href="../../images/favicon.png">
+    <link rel="apple-touch-icon" href="../../images/apple-touch-icon.png">
+    <title>Bookstore Sales Reconciliation | Friends of the La Mesa Library</title>
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            max-width: 980px;
+            margin: 0 auto;
+            padding: 40px 20px;
+            background-color: #f5f5f5;
+            color: #333;
+        }
+
+        .site-logo {
+            display: block;
+            max-width: 240px;
+            width: 100%;
+            height: auto;
+            margin: 0 auto 20px;
+        }
+
+        h1 { text-align: center; color: #333; margin-bottom: 10px; }
+
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 40px;
+            line-height: 1.5;
+        }
+
+        .card {
+            background-color: #fff;
+            border: 1px solid #ddd;
+            border-radius: 12px;
+            padding: 28px 24px;
+            margin-bottom: 24px;
+        }
+
+        .card h2 {
+            font-size: 16px;
+            color: #666;
+            margin: 0 0 20px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .card h2 .sub {
+            text-transform: none;
+            letter-spacing: 0;
+            font-weight: 400;
+            color: #999;
+            font-size: 13px;
+            margin-left: 8px;
+        }
+
+        /* ---- Upload ---- */
+        .drop-zone {
+            border: 3px dashed #ccc;
+            border-radius: 12px;
+            padding: 36px 20px;
+            text-align: center;
+            background-color: #fff;
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+        .drop-zone:hover { border-color: #999; background-color: #fafafa; }
+        .drop-zone:focus-visible {
+            outline: none;
+            border-color: #2196F3;
+            background-color: #e3f2fd;
+            box-shadow: 0 0 0 3px rgba(33, 150, 243, 0.2);
+        }
+        .drop-zone.drag-over { border-color: #4CAF50; background-color: #e8f5e9; }
+        .drop-icon { font-size: 38px; margin-bottom: 12px; }
+        .drop-text { font-size: 17px; color: #666; margin-bottom: 6px; }
+        .drop-hint { font-size: 13px; color: #999; }
+        .file-input { display: none; }
+
+        .file-status {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 18px;
+        }
+        .file-chip {
+            flex: 1;
+            min-width: 200px;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 12px 14px;
+            background: #fafafa;
+            font-size: 14px;
+        }
+        .file-chip .role { font-weight: 600; color: #444; }
+        .file-chip .name { color: #777; font-size: 13px; word-break: break-all; margin-top: 2px; }
+        .file-chip.loaded { border-color: #4CAF50; background: #f1f8f1; }
+        .file-chip.loaded .role::before { content: "✓ "; color: #2e7d32; }
+        .file-chip.pending .role::before { content: "○ "; color: #bbb; }
+        .file-chip .flist { list-style: none; margin: 8px 0 0; padding: 0; }
+        .file-chip .flist li {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            font-size: 13px; color: #555; padding: 3px 0;
+        }
+        .file-chip .flist .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .file-chip .flist .rm {
+            border: none; background: none; color: #b71c1c; cursor: pointer;
+            font-size: 16px; line-height: 1; padding: 0 2px; flex: none;
+        }
+        .file-chip .flist .rm:hover { color: #7f0000; }
+        .file-chip .empty { color: #aaa; font-size: 13px; margin-top: 6px; }
+
+        .meta-line {
+            margin-top: 16px;
+            font-size: 14px;
+            color: #555;
+            line-height: 1.6;
+        }
+        .meta-line strong { color: #333; }
+
+        /* ---- Status / errors ---- */
+        .status-message { margin-top: 18px; padding: 14px; border-radius: 8px; display: none; font-size: 14px; }
+        .status-message.show { display: block; }
+        .status-message.error { background:#f8d7da; color:#721c24; border:1px solid #f5c6cb; }
+        .status-message.info { background:#e3f2fd; color:#0d47a1; border:1px solid #bbdefb; }
+
+        /* ---- Matrix table ---- */
+        .table-wrap { overflow-x: auto; }
+        table.matrix {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+            min-width: 560px;
+        }
+        table.matrix th, table.matrix td {
+            padding: 10px 12px;
+            text-align: right;
+            border-bottom: 1px solid #eee;
+            white-space: nowrap;
+        }
+        table.matrix th:first-child, table.matrix td:first-child {
+            text-align: left;
+            font-weight: 600;
+            color: #333;
+        }
+        table.matrix thead th {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            color: #888;
+            border-bottom: 2px solid #ddd;
+        }
+        table.matrix tbody tr:hover { background: #fafafa; }
+        table.matrix td.num { font-variant-numeric: tabular-nums; }
+        table.matrix td.zero { color: #ccc; }
+        table.matrix tfoot td {
+            border-top: 2px solid #ddd;
+            font-weight: 700;
+            color: #222;
+            background: #fafafa;
+        }
+        table.matrix .total-col { background: #f7f7f7; font-weight: 700; }
+
+        .btn-secondary {
+            padding: 10px 18px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #333;
+            background: #fff;
+            border: 1px solid #bbb;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .btn-secondary:hover { background: #f0f0f0; }
+        .btn-danger { color: #b71c1c; border-color: #e6b3b3; }
+        .btn-danger:hover { background: #fdeaea; }
+        .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+
+        .note { font-size: 13px; color: #777; margin-top: 14px; line-height: 1.5; }
+        .note strong { color: #b26a00; }
+
+        /* ---- View toggle ---- */
+        .seg {
+            display: inline-flex;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            overflow: hidden;
+            margin-bottom: 18px;
+        }
+        .seg button {
+            border: none;
+            background: #fff;
+            padding: 8px 18px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #666;
+            cursor: pointer;
+        }
+        .seg button.active { background: #2196F3; color: #fff; }
+
+        /* ---- Day list ---- */
+        .day-list { display: flex; flex-direction: column; gap: 8px; }
+        .day-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 14px 16px;
+            border: 1px solid #e0e0e0;
+            border-radius: 10px;
+            background: #fff;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            text-align: left;
+            width: 100%;
+            font-family: inherit;
+        }
+        .day-row:hover { border-color: #2196F3; background: #f7fbff; }
+        .day-row.open { border-color: #2196F3; background: #f0f7ff; }
+        .day-row .day-main { font-weight: 600; font-size: 15px; color: #222; }
+        .day-row .day-sub { font-size: 12px; color: #888; margin-top: 2px; }
+        .day-row .day-fig { text-align: right; white-space: nowrap; }
+        .day-row .day-cash { font-weight: 700; color: #2e7d32; font-size: 16px; }
+        .day-row .day-cash .lab { font-weight: 400; color: #999; font-size: 11px; display:block; text-transform: uppercase; letter-spacing: 0.03em;}
+        .day-row .day-fig { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+        .day-status {
+            font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 10px;
+            text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap;
+        }
+        .day-status.none    { background: #fdecea; color: #b71c1c; }
+        .day-status.partial { background: #fff4e0; color: #b26a00; }
+        .day-status.done    { background: #e8f5e9; color: #2e7d32; }
+
+        .day-detail { margin-top: 4px; }
+
+        .staff-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 14px;
+        }
+        .staff-card {
+            border: 1px solid #e0e0e0;
+            border-radius: 10px;
+            padding: 16px;
+            background: #fff;
+        }
+        .staff-card .sname { font-weight: 700; font-size: 15px; color: #222; margin-bottom: 10px; }
+        .cash-owed {
+            background: #f1f8f1;
+            border: 1px solid #c8e6c9;
+            border-radius: 8px;
+            padding: 10px 12px;
+            margin-bottom: 12px;
+        }
+        .cash-owed .lab { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #2e7d32; }
+        .cash-owed .val { font-size: 26px; font-weight: 800; color: #1b5e20; line-height: 1.1; }
+        .cash-owed.negative { background:#fff5f5; border-color:#f5c6cb; }
+        .cash-owed.negative .lab { color:#b71c1c; }
+        .cash-owed.negative .val { color:#b71c1c; }
+
+        /* ---- Slip reconciliation ---- */
+        .slip-recon { margin-bottom: 12px; }
+        .slip-recon label {
+            display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+            color: #888; margin-bottom: 4px;
+        }
+        .slip-inrow { position: relative; }
+        .slip-inrow span {
+            position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+            color: #999; font-size: 14px;
+        }
+        .slip-inrow input {
+            width: 100%; padding: 8px 10px 8px 22px; font-size: 15px; font-family: inherit;
+            border: 1px solid #ccc; border-radius: 6px; text-align: right; color: #333;
+        }
+        .slip-inrow input:focus { outline: none; border-color: #2196F3; box-shadow: 0 0 0 2px rgba(33,150,243,0.15); }
+        .variance { font-size: 12.5px; font-weight: 600; margin-top: 6px; min-height: 16px; }
+        .variance.none  { color: #aaa; font-weight: 400; }
+        .variance.ok    { color: #2e7d32; }
+        .variance.over  { color: #b26a00; }
+        .variance.short { color: #b71c1c; }
+
+        /* ---- Over/short log ---- */
+        .os-log {
+            margin-top: 26px; border-top: 1px solid #eee; padding-top: 20px;
+        }
+        .os-log h3 {
+            font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em;
+            color: #888; margin: 0 0 12px; font-weight: 600;
+        }
+        .os-log table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        .os-log td { padding: 7px 8px; border-bottom: 1px solid #f0f0f0; }
+        .os-log td.amt { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+        .os-log td.amt.over { color: #b26a00; }
+        .os-log td.amt.short { color: #b71c1c; }
+        .os-log .date { color: #777; white-space: nowrap; }
+        .os-log tfoot td { border-top: 2px solid #ddd; font-weight: 700; color: #222; }
+        .os-log .hint { color: #999; font-size: 14px; }
+        .os-log .balanced-note { font-size: 13px; color: #2e7d32; margin-top: 10px; }
+
+        /* ---- Undated-slip finder ---- */
+        .finder { margin-top: 26px; border-top: 1px solid #eee; padding-top: 20px; }
+        .finder h3 {
+            font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em;
+            color: #888; margin: 0 0 8px; font-weight: 600;
+        }
+        .finder-hint { color: #777; font-size: 13px; margin: 0 0 12px; line-height: 1.5; }
+        .finder-in { max-width: 200px; margin-bottom: 14px; }
+        .finder-none { color: #999; font-size: 14px; }
+        .finder-cand {
+            display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px;
+            text-align: left; font-family: inherit; cursor: pointer;
+            padding: 10px 12px; border: 1px solid #e0e0e0; border-radius: 8px; background: #fff; margin-bottom: 8px;
+        }
+        .finder-cand:hover { border-color: #2196F3; background: #f7fbff; }
+        .finder-cand .fc-name { font-weight: 600; color: #222; font-size: 14px; }
+        .finder-cand .fc-date { font-size: 12px; color: #888; margin-top: 2px; }
+        .finder-cand .fc-right { text-align: right; white-space: nowrap; }
+        .finder-cand .fc-exp { font-variant-numeric: tabular-nums; font-weight: 700; color: #333; }
+        .finder-cand .fc-tag { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; display: block; margin-top: 2px; }
+        .finder-cand .fc-tag.exact { color: #2e7d32; }
+        .finder-cand .fc-tag.near  { color: #b26a00; }
+
+        .day-variance { font-size: 13px; font-weight: 700; margin: 0 0 14px; }
+        .day-variance.ok    { color: #2e7d32; }
+        .day-variance.over  { color: #b26a00; }
+        .day-variance.short { color: #b71c1c; }
+
+        .mini-rows { font-size: 13px; }
+        .mini-rows .r {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 0;
+            border-bottom: 1px dashed #eee;
+        }
+        .mini-rows .r:last-child { border-bottom: none; }
+        .mini-rows .r .k { color: #666; }
+        .mini-rows .r .v { font-variant-numeric: tabular-nums; color: #333; }
+        .mini-rows .section-lab {
+            font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em;
+            color: #aaa; margin: 10px 0 2px;
+        }
+        .staff-card .txn-count { font-size: 12px; color: #999; margin-top: 10px; }
+
+        .day-tot-line {
+            font-size: 13px; color: #555; margin: 4px 0 14px; line-height: 1.6;
+        }
+        .day-tot-line span { display: inline-block; margin-right: 18px; }
+        .day-tot-line b { color: #222; }
+
+        .empty-hint { color: #999; font-size: 15px; text-align: center; padding: 24px 0; }
+        .hidden { display: none !important; }
+
+        /* ---- Insights ---- */
+        .stat-strip {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+        }
+        .stat-tile {
+            border: 1px solid #e0e0e0;
+            border-radius: 10px;
+            padding: 14px 16px;
+            background: #fafafa;
+        }
+        .stat-tile .stat-lab {
+            font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+            color: #888; margin-bottom: 4px;
+        }
+        .stat-tile .stat-val { font-size: 22px; font-weight: 800; color: #1b5e20; line-height: 1.1; }
+        .stat-tile.neg .stat-val { color: #b26a00; }
+        .stat-tile .stat-sub { font-size: 12px; color: #999; margin-top: 4px; line-height: 1.4; }
+
+        .rank-list { display: flex; flex-direction: column; gap: 10px; }
+        .rank-row { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 12px; }
+        .bar-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; }
+        .rnum { color: #aaa; font-weight: 700; font-size: 14px; text-align: right; }
+        .rbar-wrap { position: relative; min-width: 0; }
+        .rname { font-size: 14px; font-weight: 600; color: #333; margin-bottom: 4px; }
+        .rbar {
+            height: 10px; border-radius: 5px;
+            background: linear-gradient(90deg, #4CAF50, #2e7d32);
+            min-width: 2px;
+        }
+        .rbar.blue { background: linear-gradient(90deg, #42a5f5, #1565c0); }
+        .rval { font-variant-numeric: tabular-nums; font-weight: 700; color: #222; white-space: nowrap; }
+        .rsub { font-size: 12px; color: #999; font-weight: 400; }
+
+        /* ---- Top-level tabs ---- */
+        .tabs {
+            display: flex; gap: 4px; margin-bottom: 24px;
+            border-bottom: 2px solid #e0e0e0;
+        }
+        .tabs button {
+            border: none; background: none; font-family: inherit;
+            padding: 12px 20px; font-size: 15px; font-weight: 600; color: #888;
+            cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px;
+        }
+        .tabs button:hover { color: #555; }
+        .tabs button.active { color: #1565c0; border-bottom-color: #1565c0; }
+        .tabpanel { animation: fade 0.15s ease; }
+        @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+        /* Processor accent headers in the online tab */
+        .proc-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+        .proc-badge {
+            font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+            padding: 3px 9px; border-radius: 10px; color: #fff;
+        }
+        .proc-badge.stripe { background: #635bff; }
+        .proc-badge.paypal { background: #0070ba; }
+        .proc-badge.venmo  { background: #008cff; }
+        .recon-ok { color: #2e7d32; font-weight: 700; }
+        .recon-off { color: #b26a00; font-weight: 700; }
+        .cat-select {
+            padding: 5px 8px; font-size: 13px; font-family: inherit;
+            border: 1px solid #ccc; border-radius: 5px; background: #fff; color: #333;
+        }
+        .cat-select.uncat { border-color: #e0b000; background: #fffdf5; }
+        td.from .email { color: #888; font-size: 12px; }
+
+        .don-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+        .don-row {
+            display: flex; align-items: baseline; gap: 14px;
+            padding: 10px 14px; border: 1px solid #e6e6e6; border-radius: 8px; background: #fafafa;
+        }
+        .don-row .don-amt { font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; min-width: 84px; }
+        .don-row .don-who { flex: 1; min-width: 0; }
+        .don-row .don-name { font-weight: 600; color: #222; }
+        .don-row .don-email { color: #0b6; font-size: 13px; }
+        .don-row .don-email a { color: #077d52; text-decoration: none; }
+        .don-row .don-meta { color: #999; font-size: 12px; margin-top: 2px; }
+        .don-row .don-anon { color: #b26a00; font-style: italic; }
+        .don-empty { color: #888; margin-top: 12px; }
+
+        .txn-toggle {
+            margin: 12px 0 2px; padding: 6px 12px; font-size: 13px; cursor: pointer;
+            border: 1px solid #ccc; border-radius: 6px; background: #fff; color: #555; font-family: inherit;
+        }
+        .txn-toggle:hover { background: #f3f3f3; }
+
+        @media (max-width: 560px) {
+            .day-row { flex-direction: column; align-items: stretch; }
+            .day-row .day-fig { text-align: left; }
+        }
+    </style>
+</head>
+<body>
+    <img src="logo.png" alt="Friends of the La Mesa Library" class="site-logo">
+    <h1>Sales Reconciliation</h1>
+    <p class="subtitle">
+        Reconcile sales across every channel for QuickBooks — in-store Square sales and volunteer cash,
+        plus online memberships and donations through Stripe, PayPal, and Venmo.
+    </p>
+
+    <div class="tabs" role="tablist">
+        <button type="button" id="tabSquare" class="active">In-store (Square)</button>
+        <button type="button" id="tabOnline">Online &amp; digital</button>
+    </div>
+
+    <div class="tabpanel" id="panel-square">
+
+    <!-- Upload -->
+    <div class="card">
+        <h2>Square Reports</h2>
+        <div class="drop-zone" id="dropZone" role="button" tabindex="0"
+             aria-label="Add Square reports. Drop the items and transactions CSV files here, or activate to select them.">
+            <div class="drop-icon">📄</div>
+            <div class="drop-text">Drop your Square CSV files here</div>
+            <div class="drop-hint">an <em>Items</em> report and a <em>Transactions</em> report &middot; drop several months at once to see a whole quarter &middot; or click to select</div>
+        </div>
+        <input type="file" class="file-input" id="fileInput" accept=".csv,text/csv" multiple>
+
+        <div class="file-status" id="fileStatus"></div>
+
+        <div class="meta-line hidden" id="metaLine"></div>
+        <div class="toolbar hidden" id="dataToolbar">
+            <button type="button" class="btn-secondary btn-danger" id="clearBtn">Clear all data</button>
+        </div>
+        <div class="status-message" id="statusMessage"></div>
+    </div>
+
+    <!-- Category x Payment matrix -->
+    <div class="card hidden" id="summaryCard">
+        <h2>Sales by Category &amp; Payment <span class="sub">net sales for the period — for QuickBooks</span></h2>
+        <div class="table-wrap">
+            <table class="matrix" id="matrixTable"></table>
+        </div>
+        <div class="toolbar">
+            <button type="button" class="btn-secondary" id="copyMatrixBtn">Copy table</button>
+            <button type="button" class="btn-secondary" id="pdfBtn">Download PDF report</button>
+        </div>
+        <div class="note" id="summaryNote"></div>
+    </div>
+
+    <!-- Insights -->
+    <div class="card hidden" id="insightsCard">
+        <h2>Insights</h2>
+        <div id="insightsBody"></div>
+    </div>
+
+    <!-- Daily / staff review -->
+    <div class="card hidden" id="reviewCard">
+        <h2>Daily Shift Review <span class="sub">who should have how much cash</span></h2>
+        <div class="seg" role="tablist">
+            <button type="button" id="segDay" class="active">By day</button>
+            <button type="button" id="segStaff">By volunteer</button>
+        </div>
+        <div id="dayView"></div>
+        <div id="staffView" class="hidden"></div>
+        <div id="slipFinder"></div>
+        <div id="overShortLog"></div>
+    </div>
+
+    </div><!-- /panel-square -->
+
+    <div class="tabpanel hidden" id="panel-online">
+        <!-- Upload -->
+        <div class="card">
+            <h2>Online Payment Reports</h2>
+            <div class="drop-zone" id="onDropZone" role="button" tabindex="0"
+                 aria-label="Add online payment reports. Drop your Stripe, PayPal, and Venmo CSV files here, or activate to select them.">
+                <div class="drop-icon">💳</div>
+                <div class="drop-text">Drop your Stripe, PayPal &amp; Venmo reports here</div>
+                <div class="drop-hint">Stripe unified payments · PayPal balance reconciliation · Venmo statement &middot; drop several months at once &middot; or click to select</div>
+            </div>
+            <input type="file" class="file-input" id="onFileInput" accept=".csv,text/csv" multiple>
+            <div class="file-status" id="onFileStatus"></div>
+            <div class="meta-line hidden" id="onMetaLine"></div>
+            <div class="toolbar hidden" id="onDataToolbar">
+                <button type="button" class="btn-secondary btn-danger" id="onClearBtn">Clear all data</button>
+            </div>
+            <div class="status-message" id="onStatusMessage"></div>
+        </div>
+
+        <!-- Combined roll-up -->
+        <div class="card hidden" id="onRollupCard">
+            <h2>Online Totals <span class="sub">all processors — for QuickBooks</span></h2>
+            <div class="table-wrap"><table class="matrix" id="onRollupTable"></table></div>
+            <div class="toolbar">
+                <button type="button" class="btn-secondary" id="onCopyBtn">Copy table</button>
+                <button type="button" class="btn-secondary" id="onPdfBtn">Download PDF report</button>
+            </div>
+            <div class="note" id="onRollupNote"></div>
+        </div>
+
+        <!-- Donations to record individually (with contact info) -->
+        <div class="card hidden" id="onDonationsCard">
+            <h2>Donations to record <span class="sub">individual gifts with contact info</span></h2>
+            <div class="toolbar" style="margin-top:0;">
+                <button type="button" class="btn-secondary" id="onCopyDonationsBtn">Copy donations</button>
+            </div>
+            <div id="onDonations"></div>
+        </div>
+
+        <!-- Per-processor cards render here -->
+        <div id="onProcessors"></div>
+    </div><!-- /panel-online -->
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+    <script src="reconcile.js"></script>
+    <script src="online.js"></script>
+</body>
+</html>
