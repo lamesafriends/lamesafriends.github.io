@@ -40,6 +40,17 @@ budgetRadios.forEach(r => r.addEventListener('change', () => {
     otherAccountWrap.classList.toggle('hidden', !isOther);
 }));
 
+// --- Check memo character countdown (limit comes from the input's maxlength) ---
+const checkMemo = document.getElementById('checkMemo');
+const checkMemoCount = document.getElementById('checkMemoCount');
+function updateMemoCount() {
+    const left = checkMemo.maxLength - checkMemo.value.length;
+    checkMemoCount.textContent = `${left} character${left === 1 ? '' : 's'} remaining`;
+    checkMemoCount.classList.toggle('low', left <= 5);
+}
+checkMemo.addEventListener('input', updateMemoCount);
+updateMemoCount();
+
 mailRadios.forEach(r => r.addEventListener('change', () => {
     const isYes = document.querySelector('input[name="mailed"]:checked')?.value === 'Yes';
     mailWrap.classList.toggle('hidden', !isYes);

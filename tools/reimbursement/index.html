@@ -198,6 +198,18 @@
             margin-bottom: 8px;
         }
 
+        .char-count {
+            margin-top: 4px;
+            font-size: 0.85em;
+            color: #777;
+            text-align: right;
+        }
+
+        .char-count.low {
+            color: #b45309;
+            font-weight: 600;
+        }
+
         .drop-hint {
             font-size: 13px;
             color: #999;
@@ -367,7 +379,8 @@
 
             <div class="field">
                 <label for="checkMemo">Check Memo</label>
-                <input type="text" id="checkMemo" name="checkMemo">
+                <input type="text" id="checkMemo" name="checkMemo" maxlength="26" aria-describedby="checkMemoCount">
+                <div id="checkMemoCount" class="char-count" aria-live="polite">26 characters remaining</div>
             </div>
 
             <div class="field">
