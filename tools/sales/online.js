@@ -98,9 +98,19 @@
 
     const PROC_LABEL = { stripe: 'Stripe', paypal: 'PayPal', venmo: 'Venmo' };
 
+    // PayPal's activity / statement download (Date, Time, Description, Gross, Fee, Net ...),
+    // as opposed to the balance reconciliation report.
+    function isPayPalActivity(headers) {
+        return !!headers && ['Transaction ID', 'From Email Address', 'Gross', 'Fee', 'Net'].every(h => headers.indexOf(h) !== -1);
+    }
+
     function detect(raw, headers) {
         if (/BALANCE_RECONCILIATION_REPORT/.test(raw) || (headers && headers.indexOf('Merchant Account ID') !== -1)) return 'paypal';
-        if (headers && headers.indexOf('PaymentIntent ID') !== -1) return 'stripe';
+        if (isPayPalActivity(headers)) return 'paypal';
+        // Stripe's unified payments export only includes "PaymentIntent ID" when that
+        // column is selected, so also accept its other distinctive columns.
+        if (headers && (headers.indexOf('PaymentIntent ID') !== -1 ||
+            (headers.indexOf('Created date (UTC)') !== -1 && headers.indexOf('Amount Refunded') !== -1))) return 'stripe';
         if (headers && headers.indexOf('Amount (net)') !== -1 && headers.indexOf('Amount (fee)') !== -1) return 'venmo';
         return null;
     }
@@ -124,8 +134,25 @@
         return out;
     }
 
+    function parsePayPalActivity(rows) {
+        const out = [];
+        toObjects(rows).forEach(r => {
+            const desc = r['Description'] || '', id = r['Transaction ID'], date = venmoDate(r['Date']);
+            const gross = money(r['Gross']);
+            if (/withdrawal/i.test(desc)) { out.push({ proc: 'paypal', id, date, kind: 'transfer', amount: gross }); return; }
+            if (gross <= 0) return; // refunds / adjustments handled as needed later
+            const fee = Math.abs(money(r['Fee']));
+            out.push({
+                proc: 'paypal', id, date, name: r['Name'] || '', email: r['From Email Address'] || '', note: desc,
+                kind: 'revenue', gross, fee, net: gross - fee, guess: /donation/i.test(desc) ? 'Donations' : 'Book Sales',
+            });
+        });
+        return out;
+    }
+
     function parsePayPal(raw) {
         const rows = csvRows(raw);
+        if (rows.length && isPayPalActivity(rows[0].map(s => s.trim()))) return parsePayPalActivity(rows);
         let hdr = null;
         for (const r of rows) if (r[0] === 'RD' && r[1] === 'Merchant Account ID') { hdr = r; break; }
         if (!hdr) return [];
@@ -638,8 +665,20 @@
         tO.addEventListener('click', () => { tO.classList.add('active'); tS.classList.remove('active'); pO.classList.remove('hidden'); pS.classList.add('hidden'); });
     }
 
+    // Venmo statements are per month: link last month (the one usually being
+    // reconciled) and the current month.
+    function venmoLinks() {
+        const now = new Date();
+        const link = d => '<a href="https://account.venmo.com/statement?accountType=business&amp;month=' + (d.getMonth() + 1) +
+            '&amp;profileId=3922864432482186645&amp;year=' + d.getFullYear() + '" target="_blank" rel="noopener">Venmo ' +
+            d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) + '</a>';
+        document.getElementById('onVenmoLinks').innerHTML =
+            link(new Date(now.getFullYear(), now.getMonth() - 1, 1)) + link(new Date(now.getFullYear(), now.getMonth(), 1));
+    }
+
     function init() {
         wireTabs();
+        venmoLinks();
         wireDrop();
         document.getElementById('onClearBtn').addEventListener('click', () => { if (confirm('Clear the loaded online reports and saved categories from this browser?')) clearAll(); });
         document.getElementById('onCopyBtn').addEventListener('click', copyRollup);

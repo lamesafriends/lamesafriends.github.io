@@ -83,6 +83,8 @@
         .drop-icon { font-size: 38px; margin-bottom: 12px; }
         .drop-text { font-size: 17px; color: #666; margin-bottom: 6px; }
         .drop-hint { font-size: 13px; color: #999; }
+        .report-links { font-size: 13px; color: #777; margin-top: 12px; line-height: 1.8; }
+        .report-links a { margin-left: 10px; white-space: nowrap; }
         .file-input { display: none; }
 
         .file-status {
@@ -530,9 +532,15 @@
                  aria-label="Add online payment reports. Drop your Stripe, PayPal, and Venmo CSV files here, or activate to select them.">
                 <div class="drop-icon">💳</div>
                 <div class="drop-text">Drop your Stripe, PayPal &amp; Venmo reports here</div>
-                <div class="drop-hint">Stripe unified payments · PayPal balance reconciliation · Venmo statement &middot; drop several months at once &middot; or click to select</div>
+                <div class="drop-hint">Stripe unified payments · PayPal activity or balance reconciliation · Venmo statement &middot; drop several months at once &middot; or click to select</div>
             </div>
             <input type="file" class="file-input" id="onFileInput" accept=".csv,text/csv" multiple>
+            <div class="report-links">
+                Get the reports:
+                <a href="https://dashboard.stripe.com/acct_1QemuNEJE87rsuzN/payments" target="_blank" rel="noopener">Stripe payments</a>
+                <a href="https://www.paypal.com/reports/bdfr" target="_blank" rel="noopener">PayPal reports</a>
+                <span id="onVenmoLinks"></span>
+            </div>
             <div class="file-status" id="onFileStatus"></div>
             <div class="meta-line hidden" id="onMetaLine"></div>
             <div class="toolbar hidden" id="onDataToolbar">
