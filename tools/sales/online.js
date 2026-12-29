@@ -569,8 +569,12 @@
         let page, y;
         const addPage = () => { page = doc.addPage([PW, PH]); y = PH - margin; };
         const ensure = s => { if (y - s < margin) addPage(); };
-        const text = (s, x, yy, size, f, c) => page.drawText(String(s), { x, y: yy, size, font: f || font, color: c || ink });
-        const right = (s, xR, yy, size, f, c) => { const w = (f || font).widthOfTextAtSize(String(s), size); text(s, xR - w, yy, size, f, c); };
+        // The standard PDF fonts only cover WinAnsi: swap the minus sign for a hyphen
+        // and anything else unencodable (e.g. an emoji in a payment note) for "?".
+        const charset = new Set(font.getCharacterSet());
+        const safe = s => Array.from(String(s).replace(/\u2212/g, '-')).map(ch => charset.has(ch.codePointAt(0)) ? ch : '?').join('');
+        const text = (s, x, yy, size, f, c) => page.drawText(safe(s), { x, y: yy, size, font: f || font, color: c || ink });
+        const right = (s, xR, yy, size, f, c) => { s = safe(s); const w = (f || font).widthOfTextAtSize(s, size); text(s, xR - w, yy, size, f, c); };
         const rule = (yy, c, t) => page.drawLine({ start: { x: margin, y: yy }, end: { x: PW - margin, y: yy }, thickness: t || 0.75, color: c || lineC });
         const heading = t => { ensure(40); text(t.toUpperCase(), margin, y, 11, bold, muted); y -= 6; rule(y, lineC, 0.5); y -= 16; };
 
