@@ -3,7 +3,10 @@
 // What it does: lists reimbursement PDFs in a Google Drive "pending" folder,
 // previews them in the browser, and lets two different authorized officers each
 // burn a signature stamp into page 1 of the PDF and save it back to the same
-// Drive file. A request is only "Approved for Payment" after BOTH have signed.
+// Drive file. A request is "Approved for Payment" after BOTH have signed.
+// Once at least one officer has signed, the payment (check number or Zelle,
+// plus the date paid) can be recorded; it is stamped beside the approvals and
+// the file is renamed with the paid suffix.
 //
 // 100% client-side. Google Identity Services for auth, pdf-lib for stamping,
 // and the Drive REST API (via fetch) for listing, downloading, and updating.
@@ -36,12 +39,25 @@ const CONFIG = {
     // Appended to the filename (before .pdf) once fully approved.
     APPROVED_SUFFIX: '_APPROVED',
 
-    // Where the stamp lands on page 1. corner: 'top-right' | 'top-left' |
+    // Replaces APPROVED_SUFFIX (or is appended) once the payment is recorded.
+    PAID_SUFFIX: '_PAID',
+
+    // Approvals needed before a payment can be recorded. Deliberately lower
+    // than APPROVALS_REQUIRED: a second signature is not required to pay.
+    APPROVALS_BEFORE_PAYMENT: 1,
+
+    // Where the stamps land on page 1. corner: 'top-right' | 'top-left' |
     // 'bottom-right' | 'bottom-left'. Each signature draws its own box.
-    // stack: 'horizontal' places the second signature beside the first,
-    // 'vertical' stacks it above/below (toward the page interior).
+    // stack: 'horizontal' splits the page width into thirds: two approval
+    // boxes, then the payment box. 'vertical' stacks boxW-wide boxes
+    // above/below each other (toward the page interior).
+    // boxW is used for the vertical stack and for files whose approvals were
+    // stamped before the payment box existed (see stampLayout).
     STAMP: { corner: 'bottom-left', stack: 'horizontal', margin: 20, boxW: 240, boxH: 84, gap: 14 },
 };
+
+// Payment methods offered in the "Record payment" dialog.
+const PAYMENT_METHODS = { check: 'Check', zelle: 'Zelle' };
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 const SCOPES = [
@@ -87,6 +103,15 @@ const fileListEl = el('fileList');
 const queueCount = el('queueCount');
 const approvalNote = el('approvalNote');
 const approveBtn = el('approveBtn');
+const payBtn = el('payBtn');
+const payDialog = el('payDialog');
+const payForm = el('payForm');
+const payFileName = el('payFileName');
+const payCheckField = el('payCheckField');
+const payCheckNumber = el('payCheckNumber');
+const payZelleField = el('payZelleField');
+const payZelleRef = el('payZelleRef');
+const payDate = el('payDate');
 const inlineStatus = el('inlineStatus');
 const viewer = el('viewer');
 
@@ -107,6 +132,9 @@ signinBtn.addEventListener('click', beginSignIn);
 refreshBtn.addEventListener('click', () => loadQueue());
 signoutBtn.addEventListener('click', signOut);
 approveBtn.addEventListener('click', onApprove);
+payBtn.addEventListener('click', openPayDialog);
+payForm.addEventListener('change', syncPayMethodFields);
+payDialog.addEventListener('close', onPayDialogClose);
 
 // Resume a prior session after a page refresh without re-signing in, using the
 // stored token if it's still valid. If not, the sign-in button takes over.
@@ -345,6 +373,7 @@ function needDriveConsent() {
 async function loadQueue() {
     setQueueMessage('Loading…');
     approveBtn.disabled = true;
+    payBtn.hidden = true;
     try {
         const q = encodeURIComponent(
             `'${CONFIG.PENDING_FOLDER_ID}' in parents and mimeType='application/pdf' and trashed=false`
@@ -386,13 +415,19 @@ async function loadQueue() {
         const data = await resp.json();
         files = (data.files || []).map(f => Object.assign(f, { state: approvalState(f) }));
 
-        // Needs-approval first, then partials, then approved; alphabetical within.
-        const rank = { needs: 0, partial: 1, done: 2 };
+        // Needs-approval first, then partials, then approved, then paid;
+        // alphabetical within.
+        const rank = { needs: 0, partial: 1, done: 2, paid: 3 };
         files.sort((a, b) =>
             (rank[a.state.kind] - rank[b.state.kind]) || a.name.localeCompare(b.name)
         );
 
+        // Keep the open request selected (with fresh state) across a refresh.
+        if (selected) selected = files.find(f => f.id === selected.id) || null;
+        if (!selected) clearPreview();
+
         renderQueue();
+        updateApproveButton();
     } catch (err) {
         if (err instanceof DriveAuthError) {
             promptReauth();
@@ -414,15 +449,28 @@ function approvalState(f) {
             signers.push({ email: email.toLowerCase(), name: p[`approval${i}_name`] || email, time: p[`approval${i}_time`] || '' });
         }
     }
+    const payment = p.payment_method ? {
+        method: p.payment_method,
+        ref: p.payment_ref || '',
+        date: p.payment_date || '',
+    } : null;
+
     let kind = 'needs';
-    if (signers.length >= CONFIG.APPROVALS_REQUIRED) kind = 'done';
+    if (payment) kind = 'paid';
+    else if (signers.length >= CONFIG.APPROVALS_REQUIRED) kind = 'done';
     else if (signers.length > 0) kind = 'partial';
-    return { kind, signers };
+    return { kind, signers, payment };
+}
+
+// "Check #1234" / "Zelle #ABC123" / "Zelle"
+function paymentLabel(pay) {
+    const method = PAYMENT_METHODS[pay.method] || pay.method;
+    return pay.ref ? `${method} #${pay.ref}` : method;
 }
 
 function renderQueue() {
     fileListEl.innerHTML = '';
-    const pending = files.filter(f => f.state.kind !== 'done').length;
+    const pending = files.filter(f => f.state.kind !== 'done' && f.state.kind !== 'paid').length;
     queueCount.textContent = `${pending} pending`;
 
     if (files.length === 0) {
@@ -445,7 +493,8 @@ function renderQueue() {
 
         const badge = document.createElement('span');
         const s = f.state;
-        if (s.kind === 'done') { badge.className = 'status-badge done'; badge.textContent = 'Approved'; }
+        if (s.kind === 'paid') { badge.className = 'status-badge paid'; badge.textContent = `Paid · ${paymentLabel(s.payment)}`; }
+        else if (s.kind === 'done') { badge.className = 'status-badge done'; badge.textContent = 'Approved'; }
         else if (s.kind === 'partial') { badge.className = 'status-badge partial'; badge.textContent = `1 of ${CONFIG.APPROVALS_REQUIRED} signed`; }
         else { badge.className = 'status-badge needs'; badge.textContent = 'Needs approval'; }
 
@@ -513,13 +562,18 @@ function updateApproveButton() {
     if (!selected) {
         approveBtn.disabled = true;
         approveBtn.textContent = 'Approve';
+        payBtn.hidden = true;
         return;
     }
     const s = selected.state;
     const req = CONFIG.APPROVALS_REQUIRED;
     const alreadySigned = s.signers.some(x => x.email === currentUser.email);
 
-    if (s.kind === 'done') {
+    // Payment can be recorded once there is at least one approval, and only once.
+    payBtn.hidden = !!s.payment || s.signers.length < CONFIG.APPROVALS_BEFORE_PAYMENT;
+    payBtn.disabled = false;
+
+    if (s.signers.length >= req) {
         approveBtn.disabled = true;
         approveBtn.textContent = 'Fully approved';
     } else if (alreadySigned) {
@@ -547,7 +601,7 @@ async function onApprove() {
         showInlineStatus('error', 'You have already signed this request.');
         return;
     }
-    if (s.kind === 'done') {
+    if (s.signers.length >= CONFIG.APPROVALS_REQUIRED) {
         showInlineStatus('error', 'This request is already fully approved.');
         return;
     }
@@ -555,8 +609,10 @@ async function onApprove() {
     const slot = s.signers.length + 1;   // 1-based signature slot
     const note = approvalNote.value.trim();
     const now = new Date();
+    const layout = stampLayout(file);
 
     approveBtn.disabled = true;
+    payBtn.disabled = true;
     const prevLabel = approveBtn.textContent;
     approveBtn.textContent = 'Stamping…';
     showInlineStatus('info', 'Downloading, stamping, and saving back to Drive…');
@@ -567,6 +623,7 @@ async function onApprove() {
         const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
 
         await drawStamp(pdfDoc, {
+            layout,
             slot,
             total: CONFIG.APPROVALS_REQUIRED,
             name: currentUser.name,
@@ -583,16 +640,18 @@ async function onApprove() {
             [`approval${slot}_email`]: currentUser.email,
             [`approval${slot}_name`]: currentUser.name,
             [`approval${slot}_time`]: now.toISOString(),
+            stamp_layout: layout,
         };
         const completes = slot >= CONFIG.APPROVALS_REQUIRED;
         const metadata = { appProperties };
-        if (completes) metadata.name = approvedName(file.name);
+        // A paid file keeps its paid name even if the last approval comes later.
+        if (completes && !s.payment) metadata.name = approvedName(file.name);
 
         await saveRevision(file.id, metadata, stampedBytes);
 
         // Update local state and UI without a full reload.
         file.appProperties = Object.assign({}, file.appProperties, appProperties);
-        if (completes) file.name = metadata.name;
+        if (metadata.name) file.name = metadata.name;
         file.state = approvalState(file);
         selected = file;
 
@@ -603,12 +662,13 @@ async function onApprove() {
 
         showInlineStatus('success', completes
             ? 'Approved for payment — both signatures recorded and saved to Drive.'
-            : `Your approval (${slot} of ${CONFIG.APPROVALS_REQUIRED}) is recorded. A second officer must sign to finalize.`);
+            : `Your approval (${slot} of ${CONFIG.APPROVALS_REQUIRED}) is recorded. The payment can now be recorded; a second officer can still sign.`);
     } catch (err) {
         if (err instanceof DriveAuthError) { promptReauth(); return; }
         console.error(err);
         approveBtn.disabled = false;
         approveBtn.textContent = prevLabel;
+        payBtn.disabled = false;
         showInlineStatus('error', 'Could not save the approval: ' + (err.message || err));
     }
 }
@@ -651,15 +711,146 @@ function approvedName(name) {
     return name.replace(/\.pdf$/i, '') + CONFIG.APPROVED_SUFFIX + '.pdf';
 }
 
+// PAID replaces APPROVED in the filename (or is appended if the file was paid
+// on a single approval and never got the approved suffix).
+function paidName(name) {
+    if (name.includes(CONFIG.PAID_SUFFIX)) return name;
+    const base = name.replace(/\.pdf$/i, '').split(CONFIG.APPROVED_SUFFIX).join('');
+    return base + CONFIG.PAID_SUFFIX + '.pdf';
+}
+
+// ============================================================
+//  Record payment (dialog + stamp + save)
+// ============================================================
+function localIsoDate(d) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function openPayDialog() {
+    if (!selected || !pdfLibReady) return;
+    payForm.reset();
+    payFileName.textContent = selected.name;
+    const today = localIsoDate(new Date());
+    payDate.value = today;   // defaults to today; pick an earlier date if needed
+    payDate.max = today;
+    syncPayMethodFields();
+    payDialog.returnValue = '';
+    payDialog.showModal();
+}
+
+// Show only the reference field for the chosen method. The hidden one is
+// disabled so it is neither validated nor required.
+function syncPayMethodFields() {
+    const isCheck = payForm.elements.payMethod.value === 'check';
+    payCheckField.hidden = !isCheck;
+    payCheckNumber.disabled = !isCheck;
+    payZelleField.hidden = isCheck;
+    payZelleRef.disabled = isCheck;
+}
+
+// The form uses method="dialog", so a valid submit closes the dialog with the
+// submit button's value; Cancel and Esc close it with anything else.
+function onPayDialogClose() {
+    if (payDialog.returnValue !== 'save') return;
+    const method = payForm.elements.payMethod.value;
+    const ref = (method === 'check' ? payCheckNumber.value : payZelleRef.value).trim();
+    recordPayment(selected, { method, ref, date: payDate.value });
+}
+
+async function recordPayment(file, pay) {
+    if (!file || !pdfLibReady) return;
+    const now = new Date();
+
+    payBtn.disabled = true;
+    approveBtn.disabled = true;
+    showInlineStatus('info', 'Downloading, stamping the payment, and saving back to Drive…');
+
+    try {
+        // Re-read the file's state first so a stale list can't stamp a second
+        // payment, or miss an approval someone else just added.
+        const metaResp = await driveFetch(
+            `${DRIVE}/files/${file.id}?fields=name,appProperties&supportsAllDrives=true`);
+        if (!metaResp.ok) throw new Error('could not re-check the file (' + metaResp.status + ')');
+        const fresh = await metaResp.json();
+        file.name = fresh.name;
+        file.appProperties = fresh.appProperties || {};
+        file.state = approvalState(file);
+
+        if (file.state.payment) {
+            renderQueue();
+            updateApproveButton();
+            showInlineStatus('error', `A payment is already recorded for this request (${paymentLabel(file.state.payment)}).`);
+            return;
+        }
+        if (file.state.signers.length < CONFIG.APPROVALS_BEFORE_PAYMENT) {
+            renderQueue();
+            updateApproveButton();
+            showInlineStatus('error', 'This request needs an approval before a payment can be recorded.');
+            return;
+        }
+
+        const bytes = await downloadPdf(file.id);
+        const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+
+        await drawPaymentStamp(pdfDoc, {
+            layout: stampLayout(file),
+            method: pay.method,
+            ref: pay.ref,
+            date: pay.date,
+            name: currentUser.name,
+            when: now,
+        });
+
+        const stampedBytes = await pdfDoc.save();
+
+        const appProperties = {
+            payment_method: pay.method,
+            payment_ref: pay.ref,
+            payment_date: pay.date,
+            payment_by_email: currentUser.email,
+            payment_by_name: currentUser.name,
+            payment_time: now.toISOString(),
+        };
+        const metadata = { appProperties, name: paidName(file.name) };
+
+        await saveRevision(file.id, metadata, stampedBytes);
+
+        file.appProperties = Object.assign({}, file.appProperties, appProperties);
+        file.name = metadata.name;
+        file.state = approvalState(file);
+
+        renderQueue();
+        if (selected === file) {
+            updateApproveButton();
+            showPreview(stampedBytes);
+        }
+        showInlineStatus('success', `Payment recorded — ${paymentLabel(pay)}, paid ${formatIsoDate(pay.date)}. Saved to Drive.`);
+    } catch (err) {
+        if (err instanceof DriveAuthError) { promptReauth(); return; }
+        console.error(err);
+        updateApproveButton();
+        showInlineStatus('error', 'Could not save the payment: ' + (err.message || err));
+    }
+}
+
 // ============================================================
 //  PDF stamping (pdf-lib)
 // ============================================================
-async function drawStamp(pdfDoc, info) {
-    const page = pdfDoc.getPages()[0];
-    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+// Which geometry a file's stamps use. 'thirds' is the current layout (two
+// approval boxes + a payment box across the page). 'legacy' is for files whose
+// approvals were stamped with the older, wider boxes: their remaining stamps
+// must line up with what is already burned into the PDF.
+function stampLayout(file) {
+    const p = file.appProperties || {};
+    if (p.stamp_layout) return p.stamp_layout;
+    return p.approval1_email ? 'legacy' : 'thirds';
+}
 
-    const { boxW, boxH, margin, gap, corner } = CONFIG.STAMP;
+// Work out where box number `index` goes on the page (0 and 1 are the
+// approvals, 2 is the payment). Returns { placed, boxW, boxH }.
+function placeStamp(page, index, layout) {
+    const { boxH, margin, gap, corner } = CONFIG.STAMP;
     const horizontal = (CONFIG.STAMP.stack || 'horizontal') === 'horizontal';
     const rotation = page.getRotation().angle % 360;
 
@@ -670,23 +861,79 @@ async function drawStamp(pdfDoc, info) {
     const visW = landscape ? height : width;
     const visH = landscape ? width : height;
 
-    // Offset for this slot (slot 1 sits in the corner; later slots step away
-    // from it — rightward/upward from a left corner, leftward/downward from a
-    // right corner — along the chosen axis).
-    const step = horizontal ? boxW + gap : boxH + gap;
-    const slotOffset = (info.slot - 1) * step;
-    let vx, vy; // bottom-left of the box in visual space
+    // Box 0 sits in the corner; later boxes step away from it — rightward/
+    // upward from a left corner, leftward/downward from a right corner.
+    let boxW = CONFIG.STAMP.boxW;
+    let xOff = 0, yOff = 0;
+    if (!horizontal) {
+        yOff = index * (boxH + gap);
+    } else if (layout === 'legacy') {
+        // Old approvals are two wide boxes side by side with no room for a
+        // third, so the payment box starts a second row.
+        if (index < 2) xOff = index * (boxW + gap);
+        else yOff = boxH + gap;
+    } else {
+        // Three equal boxes across the page: approvals take two thirds, the
+        // payment takes the last third.
+        boxW = Math.min(boxW, (visW - 2 * margin - 2 * gap) / 3);
+        xOff = index * (boxW + gap);
+    }
+
     const top = corner.startsWith('top');
     const right = corner.endsWith('right');
-    const xOff = horizontal ? slotOffset : 0;
-    const yOff = horizontal ? 0 : slotOffset;
-    vx = right ? visW - margin - boxW - xOff : margin + xOff;
-    vy = top ? visH - margin - boxH - yOff : margin + yOff;
+    const vx = right ? visW - margin - boxW - xOff : margin + xOff;
+    const vy = top ? visH - margin - boxH - yOff : margin + yOff;
 
     // Map visual (vx,vy) back to the page's raw coordinate system + rotation.
     const placed = toPageSpace(vx, vy, boxW, boxH, rotation, width, height);
+    return { placed, boxW, boxH };
+}
 
-    drawBoxAt(page, font, bold, placed, info);
+async function drawStamp(pdfDoc, info) {
+    const page = pdfDoc.getPages()[0];
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+    const box = placeStamp(page, info.slot - 1, info.layout);
+    const maxW = box.boxW - 20;
+    const green = rgb(0.17, 0.55, 0.23);
+    const ink = rgb(0.13, 0.13, 0.13);
+    const sub = rgb(0.35, 0.35, 0.35);
+
+    const header = info.slot >= info.total
+        ? 'APPROVED FOR PAYMENT'
+        : `APPROVAL ${info.slot} OF ${info.total}`;
+
+    const lines = [
+        [18, truncate(header, bold, 11, maxW), 11, bold, green],
+        [34, truncate(info.name, bold, 10, maxW), 10, bold, ink],
+        [47, truncate(info.email, font, 8.5, maxW), 8.5, font, sub],
+        [60, formatStampTime(info.when), 8.5, font, sub],
+    ];
+    if (info.note) lines.push([73, truncate('Note: ' + info.note, font, 8, maxW), 8, font, sub]);
+    lines.push([box.boxH - 6, `Signature ${info.slot} of ${info.total}`, 7, font, rgb(0.55, 0.55, 0.55)]);
+
+    drawBoxAt(page, box, green, lines);
+}
+
+async function drawPaymentStamp(pdfDoc, info) {
+    const page = pdfDoc.getPages()[0];
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+    const box = placeStamp(page, 2, info.layout);
+    const maxW = box.boxW - 20;
+    const blue = rgb(0.08, 0.36, 0.67);
+    const ink = rgb(0.13, 0.13, 0.13);
+    const sub = rgb(0.35, 0.35, 0.35);
+
+    drawBoxAt(page, box, blue, [
+        [18, 'PAID', 11, bold, blue],
+        [34, truncate(paymentLabel(info), bold, 10, maxW), 10, bold, ink],
+        [47, 'Date paid: ' + formatIsoDate(info.date), 8.5, font, sub],
+        [60, truncate('Recorded by ' + info.name, font, 8.5, maxW), 8.5, font, sub],
+        [box.boxH - 6, 'Recorded ' + formatStampTime(info.when), 7, font, rgb(0.55, 0.55, 0.55)],
+    ]);
 }
 
 // Translate a visual-space box into raw page coordinates for a given rotation.
@@ -706,55 +953,40 @@ function toPageSpace(vx, vy, w, h, rotation, pageW, pageH) {
     }
 }
 
-function drawBoxAt(page, font, bold, placed, info) {
-    const { boxW, boxH } = CONFIG.STAMP;
+// Draw one bordered stamp box. `lines` is a list of
+// [distance from box top, text, size, font, color].
+function drawBoxAt(page, box, borderColor, lines) {
+    const { placed, boxW, boxH } = box;
     const rot = placed.rotate;
-    const green = rgb(0.17, 0.55, 0.23);
-    const ink = rgb(0.13, 0.13, 0.13);
-    const sub = rgb(0.35, 0.35, 0.35);
 
     // For rotated pages, pdf-lib draws the rectangle from the origin and
     // extends along the rotated axes; we pass rotate so width/height track the
     // visual box. The origin computed in toPageSpace is the visual bottom-left.
-    const rectOpts = {
+    page.drawRectangle({
         x: placed.x, y: placed.y,
         width: boxW, height: boxH,
-        borderColor: green, borderWidth: 1.5,
+        borderColor, borderWidth: 1.5,
         color: rgb(1, 1, 1),
         rotate: degrees(rot),
-    };
-    page.drawRectangle(rectOpts);
+    });
 
     // Text is positioned relative to the box using a local (lx along width,
     // ly up from the box bottom) frame, then projected into page space so it
     // rotates with the box.
-    const line = (lx, lyFromTop, text, size, f, color) => {
-        const ly = boxH - lyFromTop; // convert "from top" to "from bottom"
-        const p = projectInBox(placed, lx, ly, rot);
+    for (const [fromTop, text, size, f, color] of lines) {
+        const p = projectInBox(box, 10, boxH - fromTop);
         page.drawText(text, { x: p.x, y: p.y, size, font: f, color, rotate: degrees(rot) });
-    };
-
-    const header = info.slot >= info.total
-        ? 'APPROVED FOR PAYMENT'
-        : `APPROVAL ${info.slot} OF ${info.total}`;
-
-    line(10, 18, header, 11, bold, green);
-    line(10, 34, truncate(info.name, bold, 10, boxW - 20), 10, bold, ink);
-    line(10, 47, truncate(info.email, font, 8.5, boxW - 20), 8.5, font, sub);
-    line(10, 60, formatStampTime(info.when), 8.5, font, sub);
-    if (info.note) {
-        line(10, 73, truncate('Note: ' + info.note, font, 8, boxW - 20), 8, font, sub);
     }
-    line(10, boxH - 6, `Signature ${info.slot} of ${info.total}`, 7, font, rgb(0.55, 0.55, 0.55));
 }
 
 // Project a point (lx from box left, ly from box bottom) into page coordinates,
 // consistent with the box origin and rotation.
-function projectInBox(placed, lx, ly, rot) {
-    switch (rot) {
+function projectInBox(box, lx, ly) {
+    const { placed, boxW, boxH } = box;
+    switch (placed.rotate) {
         case 90:  return { x: placed.x + ly, y: placed.y + lx };
-        case 180: return { x: placed.x + (CONFIG.STAMP.boxW - lx), y: placed.y + (CONFIG.STAMP.boxH - ly) };
-        case 270: return { x: placed.x + (CONFIG.STAMP.boxH - ly), y: placed.y + (CONFIG.STAMP.boxW - lx) };
+        case 180: return { x: placed.x + (boxW - lx), y: placed.y + (boxH - ly) };
+        case 270: return { x: placed.x + (boxH - ly), y: placed.y + (boxW - lx) };
         default:  return { x: placed.x + lx, y: placed.y + ly };
     }
 }
@@ -804,4 +1036,11 @@ function formatStampTime(d) {
     const date = d.toLocaleDateString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' });
     const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     return `${date} ${time}`;
+}
+
+// 'YYYY-MM-DD' (from the date picker) -> 'MM/DD/YYYY', without going through
+// Date so the day can't shift across time zones.
+function formatIsoDate(iso) {
+    const [y, m, d] = String(iso || '').split('-');
+    return y && m && d ? `${m}/${d}/${y}` : String(iso || '');
 }

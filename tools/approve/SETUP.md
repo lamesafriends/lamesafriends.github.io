@@ -83,12 +83,33 @@ for anyone who already signed a given request. Because the second approval
 re-downloads the latest bytes before stamping, a stale queue can't cause a lost
 signature.
 
+## Recording the payment
+
+Once a request has at least one approval (`CONFIG.APPROVALS_BEFORE_PAYMENT`;
+the second signature is not required), a **Record payment…** button appears.
+It opens a dialog for the method (**Check** or **Zelle**), the check number
+(or an optional Zelle confirmation number), and the **date paid** — which
+defaults to today but can be set to an earlier date.
+
+Saving burns a blue **PAID** stamp into the last third of the stamp row and
+stores `payment_method`, `payment_ref`, `payment_date`, and who recorded it in
+`appProperties`. The filename's `_APPROVED` suffix is replaced with `_PAID`
+(or `_PAID` is appended if the file was paid on one approval). A payment can be
+recorded only once per file; a second officer can still add their approval
+afterwards.
+
+Files whose approvals were stamped before the payment box existed used wider
+approval boxes, so their PAID stamp goes in a second row above the approvals
+instead of beside them.
+
 ## Tuning the stamp
 
 `CONFIG.STAMP` in `approve.js` controls placement: `corner`
 (`bottom-left` default, or `top-left` / `top-right` / `bottom-right`), `stack`
 (`horizontal` places the second signature beside the first — the default — or
-`vertical` to stack it), `margin`, box `boxW`/`boxH`, and the `gap` between the
-two stamps. Page
+`vertical` to stack it), `margin`, box `boxH`, and the `gap` between stamps.
+In the horizontal layout the row is split into thirds of the page width (two
+approvals, then the payment); `boxW` applies to the vertical layout and to
+older files. Page
 rotation is handled best-effort; the generated reimbursement cover sheets are
 portrait, which is the common case.

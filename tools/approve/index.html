@@ -218,6 +218,7 @@
         .status-badge.needs { background: #fff3e0; color: #e65100; }
         .status-badge.partial { background: #e3f2fd; color: #0d47a1; }
         .status-badge.done { background: #e8f5e9; color: #2e7d32; }
+        .status-badge.paid { background: #e8eaf6; color: #283593; }
 
         .empty-note { padding: 24px 18px; color: #999; font-size: 14px; text-align: center; }
 
@@ -269,6 +270,47 @@
         .approve-btn:hover { background-color: #43a047; }
         .approve-btn:disabled { background-color: #c8c8c8; cursor: not-allowed; }
 
+        .approve-btn.pay-btn { background-color: #1565c0; }
+        .approve-btn.pay-btn:hover { background-color: #0d47a1; }
+        .approve-btn.pay-btn:disabled { background-color: #c8c8c8; }
+
+        /* ---------- Record-payment dialog ---------- */
+        dialog.pay-dialog {
+            width: min(420px, calc(100vw - 32px));
+            padding: 22px 24px;
+            border: none;
+            border-radius: 12px;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.3);
+            color: #333;
+        }
+        dialog.pay-dialog::backdrop { background: rgba(0,0,0,0.45); }
+        .pay-dialog h2 { margin: 0 0 4px; font-size: 18px; }
+        .pay-dialog .pay-file { margin: 0 0 16px; font-size: 13px; color: #777; word-break: break-word; }
+        .pay-dialog fieldset { border: none; margin: 0 0 14px; padding: 0; }
+        .pay-dialog legend,
+        .pay-dialog .field > label {
+            display: block;
+            padding: 0;
+            margin-bottom: 4px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #555;
+        }
+        .pay-dialog .methods { display: flex; gap: 18px; font-size: 14px; }
+        .pay-dialog .methods label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+        .pay-dialog .field { margin-bottom: 14px; }
+        .pay-dialog .field input {
+            width: 100%;
+            padding: 8px 10px;
+            font-size: 14px;
+            font-family: inherit;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+        }
+        .pay-dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+        .pay-dialog .buttons .linkbtn { font-size: 14px; padding: 9px 16px; }
+        .pay-dialog .buttons .approve-btn { font-size: 14px; padding: 9px 16px; }
+
         .inline-status {
             flex-basis: 100%;
             font-size: 13px;
@@ -315,7 +357,8 @@
         <img src="logo.png" alt="Friends of the La Mesa Library">
         <h1>Reimbursement Approvals</h1>
         <p>Review pending reimbursement requests and electronically stamp your approval.
-           Each request requires two different officers to sign off before it is approved for payment.</p>
+           Two different officers sign off on each request; once it has an approval, the payment
+           (check or Zelle) can be recorded and stamped on the document.</p>
         <button class="signin-btn" id="signinBtn">
             Sign in with Google
         </button>
@@ -356,6 +399,7 @@
                         <input type="text" id="approvalNote" placeholder="e.g. confirmed against budget">
                     </div>
                     <button class="approve-btn" id="approveBtn" disabled>Approve</button>
+                    <button class="approve-btn pay-btn" id="payBtn" hidden>Record payment…</button>
                     <div class="inline-status" id="inlineStatus"></div>
                 </div>
                 <div class="viewer" id="viewer">
@@ -364,6 +408,44 @@
             </section>
         </div>
     </div>
+
+    <!-- Record payment -->
+    <dialog class="pay-dialog" id="payDialog" aria-labelledby="payDialogTitle">
+        <form method="dialog" id="payForm">
+            <h2 id="payDialogTitle">Record payment</h2>
+            <p class="pay-file" id="payFileName"></p>
+
+            <fieldset>
+                <legend>Payment method</legend>
+                <div class="methods">
+                    <label><input type="radio" name="payMethod" value="check" checked> Check</label>
+                    <label><input type="radio" name="payMethod" value="zelle"> Zelle</label>
+                </div>
+            </fieldset>
+
+            <div class="field" id="payCheckField">
+                <label for="payCheckNumber">Check number</label>
+                <input type="text" id="payCheckNumber" inputmode="numeric" pattern="[0-9]+" maxlength="12"
+                       required autocomplete="off" title="Digits only">
+            </div>
+
+            <div class="field" id="payZelleField" hidden>
+                <label for="payZelleRef">Zelle confirmation number (optional)</label>
+                <input type="text" id="payZelleRef" pattern="[A-Za-z0-9 \-]+" maxlength="30"
+                       autocomplete="off" title="Letters, numbers, spaces and dashes">
+            </div>
+
+            <div class="field">
+                <label for="payDate">Date paid</label>
+                <input type="date" id="payDate" required>
+            </div>
+
+            <div class="buttons">
+                <button type="submit" class="linkbtn" value="cancel" formnovalidate>Cancel</button>
+                <button type="submit" class="approve-btn pay-btn" value="save">Record payment</button>
+            </div>
+        </form>
+    </dialog>
 
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
